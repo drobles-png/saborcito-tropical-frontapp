@@ -72,7 +72,7 @@ export const checkoutCopy = {
     map: {
       open: 'Elegir en el mapa',
       label: 'Mapa para ubicar tu entrega',
-      hint: 'Mueve el mapa hasta que el pin quede sobre tu casa.',
+      hint: 'Toca tu casa en el mapa o arrastra el pin hasta ella.',
     },
     zones: 'Hasta dónde llegamos',
     maps: 'Ver en el mapa',
