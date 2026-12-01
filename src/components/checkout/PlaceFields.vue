@@ -4,23 +4,31 @@ import { useMenu } from '@/composables/useMenu'
 import { useCheckout } from '@/composables/useCheckout'
 import CheckoutField from './CheckoutField.vue'
 import ChoiceCard from './ChoiceCard.vue'
+import MapPicker from './MapPicker.vue'
 import { checkoutCopy } from '@/config/checkout'
 
 const { settings } = useMenu()
 const { form, touched, errorOf } = useCheckout()
 const copy = checkoutCopy.checkout
 const geo = ref<'idle' | 'locating' | 'done' | 'error' | 'denied' | 'unsupported'>(form.lat ? 'done' : 'idle')
+const showMap = ref(form.lat != null)
+// Última calle que escribimos nosotros: se puede reemplazar al mover el pin; lo que tipeó la persona, no.
+let autoStreet = ''
+let lookup = 0
+let timer: ReturnType<typeof setTimeout> | undefined
 
 // Coordenadas → "calle, barrio" con OpenStreetMap (gratis, sin API key). Si falla, la persona la escribe.
 async function fillStreet(lat: number, lng: number) {
+  const mine = ++lookup
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${lat}&lon=${lng}`
     const { address: a = {} } = await (await fetch(url)).json()
     const street = [a.road, a.house_number].filter(Boolean).join(' ')
     const area = a.neighbourhood || a.suburb || a.quarter
     const text = [street, area].filter(Boolean).join(', ')
-    if (text && !form.street.trim()) {
-      form.street = text
+    const current = form.street.trim()
+    if (mine === lookup && text && (!current || current === autoStreet)) {
+      form.street = autoStreet = text
       touched.street = true
     }
   } catch {
@@ -28,15 +36,23 @@ async function fillStreet(lat: number, lng: number) {
   }
 }
 
+function setPoint(lat: number, lng: number) {
+  if (lat === form.lat && lng === form.lng) return
+  form.lat = lat
+  form.lng = lng
+  geo.value = 'done'
+  // Nominatim pide máx. 1 consulta por segundo: se espera a que el mapa se quede quieto.
+  clearTimeout(timer)
+  timer = setTimeout(() => fillStreet(lat, lng), 700)
+}
+
 function locate(highAccuracy = true) {
   if (!('geolocation' in navigator) || !window.isSecureContext) return (geo.value = 'unsupported')
   geo.value = 'locating'
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
-      form.lat = Number(coords.latitude.toFixed(6))
-      form.lng = Number(coords.longitude.toFixed(6))
-      geo.value = 'done'
-      if (!form.street.trim()) fillStreet(form.lat, form.lng)
+      setPoint(Number(coords.latitude.toFixed(6)), Number(coords.longitude.toFixed(6)))
+      showMap.value = true
     },
     (err) => {
       if (err.code === err.PERMISSION_DENIED) return (geo.value = 'denied')
@@ -68,18 +84,25 @@ function locate(highAccuracy = true) {
       <input id="co-ref" v-model="form.reference" type="text" enterkeyhint="next" :placeholder="copy.fields.referencePlaceholder" />
     </CheckoutField>
 
-    <button
-      type="button"
-      class="place__geo"
-      :class="`place__geo--${geo}`"
-      :disabled="geo === 'locating'"
-      aria-live="polite"
-      @click="locate()"
-    >
-      <i :class="geo === 'done' ? 'fa-solid fa-circle-check' : 'fa-solid fa-location-crosshairs'" aria-hidden="true"></i>
-      <span>{{ geo === 'done' ? copy.geo.done : geo === 'locating' ? copy.geo.locating : copy.geo.idle }}</span>
-    </button>
+    <div class="place__actions">
+      <button
+        type="button"
+        class="place__geo"
+        :class="`place__geo--${geo}`"
+        :disabled="geo === 'locating'"
+        aria-live="polite"
+        @click="locate()"
+      >
+        <i :class="geo === 'done' ? 'fa-solid fa-circle-check' : 'fa-solid fa-location-crosshairs'" aria-hidden="true"></i>
+        <span>{{ geo === 'done' ? copy.geo.done : geo === 'locating' ? copy.geo.locating : copy.geo.idle }}</span>
+      </button>
+      <button v-if="!showMap" type="button" class="place__open-map" @click="showMap = true">
+        <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> {{ copy.map.open }}
+      </button>
+    </div>
     <p v-if="geo === 'error' || geo === 'denied' || geo === 'unsupported'" class="place__note" role="alert">{{ copy.geo[geo] }}</p>
+
+    <MapPicker v-if="showMap" :lat="form.lat" :lng="form.lng" @move="setPoint" />
 
     <p v-if="settings?.deliveryZones" class="place__zones">
       <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
@@ -107,8 +130,21 @@ function locate(highAccuracy = true) {
 .place {
   @include flex(column, stretch, flex-start, 1rem);
 
+  &__actions {
+    @include flex(row, center, flex-start, 0.75rem);
+    flex-wrap: wrap;
+  }
+
+  &__open-map {
+    min-height: 46px;
+    padding: 0.6rem 0.4rem;
+    font-weight: 700;
+    color: $ink-soft;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
   &__geo {
-    align-self: flex-start;
     @include flex(row, center, flex-start, 0.55rem);
     min-height: 46px;
     padding: 0.6rem 1.1rem;

@@ -69,6 +69,11 @@ export const checkoutCopy = {
       denied: 'Bloqueaste la ubicación. Actívala en el candado junto a la dirección web y vuelve a intentar, o escribe la dirección.',
       unsupported: 'Tu navegador no comparte ubicación. Escribe la dirección.',
     },
+    map: {
+      open: 'Elegir en el mapa',
+      label: 'Mapa para ubicar tu entrega',
+      hint: 'Mueve el mapa hasta que el pin quede sobre tu casa.',
+    },
     zones: 'Hasta dónde llegamos',
     maps: 'Ver en el mapa',
     cash: {
