@@ -9,10 +9,10 @@ import { checkoutCopy } from '@/config/checkout'
 const { settings } = useMenu()
 const { form, touched, errorOf } = useCheckout()
 const copy = checkoutCopy.checkout
-const geo = ref<'idle' | 'locating' | 'done' | 'error' | 'unsupported'>(form.lat ? 'done' : 'idle')
+const geo = ref<'idle' | 'locating' | 'done' | 'error' | 'denied' | 'unsupported'>(form.lat ? 'done' : 'idle')
 
-function locate() {
-  if (!('geolocation' in navigator)) return (geo.value = 'unsupported')
+function locate(highAccuracy = true) {
+  if (!('geolocation' in navigator) || !window.isSecureContext) return (geo.value = 'unsupported')
   geo.value = 'locating'
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
@@ -20,8 +20,13 @@ function locate() {
       form.lng = Number(coords.longitude.toFixed(6))
       geo.value = 'done'
     },
-    () => (geo.value = 'error'),
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+    (err) => {
+      if (err.code === err.PERMISSION_DENIED) return (geo.value = 'denied')
+      // Sin GPS (computadoras) la alta precisión suele agotar el tiempo: se reintenta con wifi/IP.
+      if (highAccuracy) return locate(false)
+      geo.value = 'error'
+    },
+    { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 8000 : 15000, maximumAge: 60000 },
   )
 }
 </script>
@@ -51,12 +56,12 @@ function locate() {
       :class="`place__geo--${geo}`"
       :disabled="geo === 'locating'"
       aria-live="polite"
-      @click="locate"
+      @click="locate()"
     >
       <i :class="geo === 'done' ? 'fa-solid fa-circle-check' : 'fa-solid fa-location-crosshairs'" aria-hidden="true"></i>
       <span>{{ geo === 'done' ? copy.geo.done : geo === 'locating' ? copy.geo.locating : copy.geo.idle }}</span>
     </button>
-    <p v-if="geo === 'error' || geo === 'unsupported'" class="place__note" role="alert">{{ copy.geo[geo] }}</p>
+    <p v-if="geo === 'error' || geo === 'denied' || geo === 'unsupported'" class="place__note" role="alert">{{ copy.geo[geo] }}</p>
 
     <p v-if="settings?.deliveryZones" class="place__zones">
       <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
