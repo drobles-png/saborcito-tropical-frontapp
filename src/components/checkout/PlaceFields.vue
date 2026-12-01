@@ -11,6 +11,23 @@ const { form, touched, errorOf } = useCheckout()
 const copy = checkoutCopy.checkout
 const geo = ref<'idle' | 'locating' | 'done' | 'error' | 'denied' | 'unsupported'>(form.lat ? 'done' : 'idle')
 
+// Coordenadas → "calle, barrio" con OpenStreetMap (gratis, sin API key). Si falla, la persona la escribe.
+async function fillStreet(lat: number, lng: number) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${lat}&lon=${lng}`
+    const { address: a = {} } = await (await fetch(url)).json()
+    const street = [a.road, a.house_number].filter(Boolean).join(' ')
+    const area = a.neighbourhood || a.suburb || a.quarter
+    const text = [street, area].filter(Boolean).join(', ')
+    if (text && !form.street.trim()) {
+      form.street = text
+      touched.street = true
+    }
+  } catch {
+    // sin dirección escrita igual quedan las coordenadas para el mapa
+  }
+}
+
 function locate(highAccuracy = true) {
   if (!('geolocation' in navigator) || !window.isSecureContext) return (geo.value = 'unsupported')
   geo.value = 'locating'
@@ -19,6 +36,7 @@ function locate(highAccuracy = true) {
       form.lat = Number(coords.latitude.toFixed(6))
       form.lng = Number(coords.longitude.toFixed(6))
       geo.value = 'done'
+      if (!form.street.trim()) fillStreet(form.lat, form.lng)
     },
     (err) => {
       if (err.code === err.PERMISSION_DENIED) return (geo.value = 'denied')
